@@ -11,6 +11,91 @@ class DeviceAuditReplayTest {
     private val rules = RuleIndex.defaultBuiltin()
 
     @Test
+    fun `video splash countdown resolves to the adjacent native close after loading`() {
+        val loading = readReplay("crossapp-loading")
+        val ad = readReplay("crossapp-split")
+        val machine = start(loading)
+        assertEquals(EvaluationResult.NoOp, evaluate(machine, loading, 1200))
+        assertEquals(EvaluationResult.AwaitStableLayout, evaluate(machine, ad, 7300))
+        val command = (evaluate(machine, ad, 7370) as EvaluationResult.ExecuteClick).command
+        assertEquals("id_skip_text", ad.nodes[command.decision.targetNodeIndex].shortId)
+        assertEquals("id_skip_button", ad.nodes[command.decision.clickNodeIndex].shortId)
+        assertEquals(ClickMethod.NODE_ACTION, command.preferredMethod)
+        assertFalse(command.allowImmediateGestureFallback)
+        assertNull(SkipMatcher.findBestMatch(readReplay("crossapp-business"), rules))
+    }
+
+    @Test
+    fun `only unreadable children in the video branch permit the adjacent native close`() {
+        val ad = readReplay("crossapp-split")
+        val media = ad.nodes.single { it.shortId == "id_splash_video" }
+        val pill = ad.nodes.single { it.shortId == "id_skip_layout" }
+        val close = ad.nodes.single { it.shortId == "id_skip_button" }
+        val partial = ad.copy(complete = false, unreadableChildParents = setOf(media.index))
+        assertEquals(close.index, SkipMatcher.findBestMatch(partial, rules)?.clickNodeIndex)
+        for (unsafe in listOf(
+            partial.copy(unreadableChildParents = emptySet()),
+            partial.copy(unreadableChildParents = setOf(media.index, pill.index)),
+            partial.copy(obstructions = listOf(close.bounds)),
+            partial.copy(nodes = ad.nodes.map { if (it.index == close.index) it.copy(text = "购买") else it })
+        )) {
+            assertNull(SkipMatcher.findBestMatch(unsafe, rules))
+        }
+    }
+
+    @Test
+    fun `an image splash without a clickable offer requires a local motion prompt and its icon`() {
+        val ad = readReplay("crossapp-motion")
+        val decision = requireNotNull(SkipMatcher.findBestMatch(ad, rules))
+        assertEquals("id_skip_button", ad.nodes[decision.clickNodeIndex].shortId)
+        assertTrue(decision.hasSeparateNativeClose)
+        val prompt = ad.nodes.single { it.text.contains("点击图标") }
+        val icon = ad.nodes.single { it.parentIndex == prompt.parentIndex && it.className == "android.widget.ImageView" }
+        for (index in listOf(prompt.index, icon.index)) {
+            val withoutMarker = ad.copy(nodes = ad.nodes.map {
+                if (it.index == index) it.copy(isVisibleToUser = false) else it
+            })
+            assertNull(SkipMatcher.findBestMatch(withoutMarker, rules))
+        }
+    }
+
+    @Test
+    fun `an accepted native click that leaves the same split close visible gets one bounded gesture`() {
+        val ad = readReplay("crossapp-split")
+        val machine = start(ad)
+        assertEquals(EvaluationResult.AwaitStableLayout, evaluate(machine, ad, 2200))
+        val first = (evaluate(machine, ad, 2270) as EvaluationResult.ExecuteClick).command
+        val evidence = requireNotNull(TargetEvidence.forStructuredNativeRetry(ad, first.decision))
+        val close = ad.nodes[first.decision.clickNodeIndex]
+        assertTrue(evidence.matchesGestureTarget(close, null))
+        assertFalse(evidence.matchesGestureTarget(close.copy(bounds = close.bounds.copy(left = close.bounds.left + 1)), null))
+        assertFalse(evidence.allowsRetry(ad.copy(windowId = 101), ad.nodes[first.decision.targetNodeIndex], first.decision))
+        machine.onActionDispatched(first.sessionId, first.attemptId, ClickMethod.NODE_ACTION, true)
+        machine.finishVerification(first.sessionId, first.attemptId, VerifyOutcome.STILL_PRESENT, evidence)
+        val second = (evaluate(machine, ad, 2450) as EvaluationResult.ExecuteClick).command
+        assertEquals(ClickMethod.GESTURE, second.preferredMethod)
+        assertEquals(close.index, second.decision.clickNodeIndex)
+        assertFalse(second.allowImmediateGestureFallback)
+        machine.onActionDispatched(second.sessionId, second.attemptId, ClickMethod.GESTURE, true)
+        machine.finishVerification(second.sessionId, second.attemptId, VerifyOutcome.STILL_PRESENT, evidence)
+        assertEquals(EvaluationResult.NoOp, evaluate(machine, ad, 2650))
+    }
+
+    @Test
+    fun `a picture ad badge and separate interactive offer establish context for an unlisted skip countdown`() {
+        val ad = readReplay("crossapp-single")
+        val decision = requireNotNull(SkipMatcher.findBestMatch(ad, rules))
+        assertEquals("tv_skip", ad.nodes[decision.targetNodeIndex].shortId)
+        assertTrue(decision.canClickNode)
+        for (id in listOf("iv_ad_logo", "tv_skip")) {
+            val withoutEvidence = ad.copy(nodes = ad.nodes.map {
+                if (it.shortId == id) it.copy(viewId = "") else it
+            })
+            assertNull(SkipMatcher.findBestMatch(withoutEvidence, rules))
+        }
+    }
+
+    @Test
     fun `recorded pills dispatch a gesture on the first ad frame without an activity name`() {
         for (round in listOf(29, 31, 32, 36, 37, 38, 40, 77, 79)) {
             val tree = replay(round)
@@ -253,8 +338,11 @@ class DeviceAuditReplayTest {
     private fun evaluate(machine: SkipStateMachine, tree: WindowSnapshot, now: Long) =
         machine.evaluateSnapshot(tree, now, masterEnabled = true, observeOnly = false, windowMs = 6000)
 
-    private fun replay(round: Int, suffix: String = ""): WindowSnapshot {
-        val path = "/audit-20261128/r${round.toString().padStart(3, '0')}$suffix.tsv"
+    private fun replay(round: Int, suffix: String = ""): WindowSnapshot =
+        readReplay("r${round.toString().padStart(3, '0')}$suffix")
+
+    private fun readReplay(name: String): WindowSnapshot {
+        val path = "/audit-20261128/$name.tsv"
         val lines = requireNotNull(javaClass.getResourceAsStream(path)).bufferedReader().use { it.readLines() }
         val fields = lines.first().split('\t')
         val viewport = if (fields.size > 6) FreeformViewport(rect(fields[6]), rect(fields[7]),

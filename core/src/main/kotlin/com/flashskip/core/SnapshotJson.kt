@@ -15,6 +15,9 @@ object SnapshotJson {
         append("  \"isFullScreen\": ").append(snapshot.isFullScreen).append(",\n")
         append("  \"windowId\": ").append(snapshot.windowId).append(",\n")
         append("  \"complete\": ").append(snapshot.complete).append(",\n")
+        if (snapshot.unreadableChildParents.isNotEmpty()) {
+            append("  \"unreadableChildParents\": ").append(snapshot.unreadableChildParents).append(",\n")
+        }
         append("  \"behindTopWindow\": ").append(snapshot.behindTopWindow).append(",\n")
         append("  \"obstructions\": ").append(snapshot.obstructions.joinToString(prefix = "[", postfix = "]") { rect(it) }).append(",\n")
         snapshot.freeform?.let { viewport ->

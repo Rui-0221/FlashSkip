@@ -46,6 +46,13 @@ object SkipMatcher {
     )
     private val CREATIVE_LABEL = Regex("^(?:广告|推广|广告素材|互动广告|广告\\s*[|｜]\\s*已.{1,12}预加载)$")
     private val CREATIVE_CTA = Regex("^(?:点击跳转详情(?:页面?|或者第三方应用)?|上滑或点击查看详情)[。>›]?$")
+    private val EXTERNAL_AD_CTA = Regex(
+        "^(?:点击)?跳转(?:详情(?:页面?)?(?:或|或者)第三方应用|至第三方应用[/／或]详情页)[。>›]?$"
+    )
+    private val MOTION_AD_PROMPT = Regex("^(?:摇一摇|摇动手机|晃动手机|扭一扭|扭动手机)\\s*或\\s*点击图标$")
+    private val IMAGE_AD_BADGE_ID = Regex("(?:^|[_-])adn?[_-](?:logo|tag|badge)$")
+    private val COUNTDOWN_CONTROL_ID = Regex("(?:^|[_-])(?:skip|close)(?:[_-]|$)")
+    private val SPLASH_MEDIA_ID = Regex("(?:^|[_-])(?:splash|ad)[_-](?:video|media|image)(?:[_-]|$)")
     private val COUNTDOWN_BUTTON = Regex("跳过[,，]\\s*\\d{1,2}")
     private val GENERIC_RULE_IDS = setOf("ad_skip", "splash_skip", "layout_skip")
     private val WEB_AD_CLOSE = Regex("webview-close:[0-9a-f]{6,16}:\\d{1,3}:\\d{1,3}")
@@ -108,7 +115,7 @@ object SkipMatcher {
                 val sid = node.shortId
                 val desc = node.contentDescription
                 if (CREATIVE_LABEL.matches(eff)) hasCreativeLabel = true
-                if (CREATIVE_CTA.matches(eff)) creativeCtas.add(node)
+                if (CREATIVE_CTA.matches(eff) || EXTERNAL_AD_CTA.matches(eff)) creativeCtas.add(node)
                 if (BUSINESS_STEP.matches(eff) || node.className.endsWith(".EditText") ||
                     node.className.endsWith(".Switch")) hasBusinessStep = true
                 if (eff == "广告" || eff == "推广" || desc == "NativeVideoAdView" ||
@@ -168,6 +175,30 @@ object SkipMatcher {
             val eff = node.effectiveText
             val sid = node.shortId
             if (hasBlacklistedSemantics(node, window, childrenMap)) continue
+            val badgeCountdown = !hasBusinessStep && clipped == node.bounds &&
+                inTopCorner(node.bounds, surface, .24f) &&
+                COUNTDOWN_CONTROL_ID.containsMatchIn(sid) && isGenericSkipText(eff) &&
+                eff.any { it in '0'..'9' } && childrenMap[node.index].isNullOrEmpty() &&
+                !isInScrollingContent(node, window.nodes)
+            val badgeCreative = if (badgeCountdown) {
+                findImageBadgeCreative(node, window, childrenMap, surface, creativeCtas)
+            } else null
+            if (badgeCreative != null && !node.isClickable) {
+                val close = adjacentCountdownClose(node, badgeCreative, window, childrenMap)
+                if (close != null) {
+                    val banners = findSiblingBanners(close, window, childrenMap, structured = true) +
+                        findSiblingBanners(window.nodes[node.parentIndex], window, childrenMap, structured = true)
+                    if (banners.none { it.isVisibleToUser && it.bounds.overlaps(clipped) }) {
+                        nativeCloses.add(MatchDecision(node.index, close.index, eff, "splash_countdown_native",
+                            isShakeAd, false, clipped, 125, banners.map { it.index },
+                            canClickNode = true, nativeOnly = true, provenStartupAd = true))
+                    }
+                    continue
+                }
+            }
+            val imageBadgeCountdown = badgeCreative != null && node.isClickable && window.complete &&
+                window.nodes.any { hint -> hint.bounds.top >= badgeCreative.bounds.centerY &&
+                    SHAKE_TEXTS.any { hint.effectiveText.startsWith(it) } && isInside(hint, badgeCreative, window.nodes) }
             val interactiveVideoClose = node.isClickable && node.viewId.isEmpty() && eff.isEmpty() &&
                 isInteractiveVideoClose(node, window, childrenMap, surface)
             if (node.isClickable && (interactiveVideoClose || isNativeAdClose(node, window, childrenMap, surface))) {
@@ -201,7 +232,7 @@ object SkipMatcher {
             val nearOuterSide = clipped.centerX / window.screenWidth !in 0.20f..0.80f
             val textContext = sideControl && !contentControl && !hasBusinessStep &&
                 (hasCreativeLabel && (nearOuterSide || splitChildren) ||
-                    startupControl || splashCountdown || explicitAdAction || tiedCreativeControl || splitButton || splitPill ||
+                    startupControl || splashCountdown || imageBadgeCountdown || explicitAdAction || tiedCreativeControl || splitButton || splitPill ||
                     splitChildren && hasIndependentAdMarker)
 
             // 1. Check custom AppRules first
@@ -297,7 +328,7 @@ object SkipMatcher {
                     score = totalScore,
                     bannerNodeIndices = banners.map { it.index },
                     canClickNode = canClickNode && !forceGestureFromRule,
-                    provenStartupAd = splitPill || matchedVia == "self_drawn_skip" && window.freeform != null &&
+                    provenStartupAd = splitPill || imageBadgeCountdown || matchedVia == "self_drawn_skip" && window.freeform != null &&
                         !hasBusinessStep && provesFloatingVideoClose(node, window, surface)
                 )
             }
@@ -358,13 +389,99 @@ object SkipMatcher {
         container.parentIndex >= 0 && container.bounds.contains(node.bounds) &&
             container.bounds.width >= surface.width * .80f && container.bounds.height >= surface.height * .70f &&
             callsToAction.any { action ->
-                isInside(action, container, nodes) &&
+                CREATIVE_CTA.matches(action.effectiveText) && isInside(action, container, nodes) &&
                     (action.bounds.top >= surface.top + surface.height * .55f ||
                         action.isClickable && action.className == "android.widget.ImageView" &&
                         action.bounds.width >= surface.width * .50f && action.bounds.height >= surface.height * .70f &&
                         !action.bounds.overlaps(node.bounds))
             }
     } != null
+
+    private fun findImageBadgeCreative(
+        node: NodeSnapshot,
+        window: WindowSnapshot,
+        children: Map<Int, List<NodeSnapshot>>,
+        surface: RectBounds,
+        callsToAction: List<NodeSnapshot>
+    ): NodeSnapshot? = ancestorWithin(node, window.nodes, 4) { scene ->
+        scene.isVisibleToUser && !scene.isClickable && surface.contains(scene.bounds) &&
+            scene.bounds.contains(node.bounds) &&
+            scene.bounds.width >= surface.width * .85f && scene.bounds.height >= surface.height * .70f &&
+            children[scene.index].orEmpty().any { badge ->
+                badge.isVisibleToUser && !badge.isClickable && badge.className == "android.widget.ImageView" &&
+                    badge.effectiveText.isEmpty() && IMAGE_AD_BADGE_ID.containsMatchIn(badge.shortId) &&
+                    scene.bounds.contains(badge.bounds) && badge.bounds.width <= scene.bounds.width * .16f &&
+                    badge.bounds.height <= scene.bounds.height * .08f &&
+                    badge.bounds.top >= scene.bounds.top + scene.bounds.height * .80f &&
+                    (badge.bounds.left <= scene.bounds.left + scene.bounds.width * .16f ||
+                        badge.bounds.right >= scene.bounds.right - scene.bounds.width * .16f)
+            } && callsToAction.any { action ->
+                action.bounds.top >= scene.bounds.top + scene.bounds.height * .60f &&
+                    isInside(action, scene, window.nodes) &&
+                    ancestorWithin(action, window.nodes, 4) { region ->
+                        region.isEnabled && isInside(region, scene, window.nodes) &&
+                            region.bounds.top >= scene.bounds.centerY && region.bounds.contains(action.bounds) &&
+                            !region.bounds.overlaps(node.bounds) &&
+                            (region.isClickable || hasMotionAdPrompt(region, action, children))
+                    } != null
+            }
+    }
+
+    private fun hasMotionAdPrompt(
+        region: NodeSnapshot,
+        action: NodeSnapshot,
+        children: Map<Int, List<NodeSnapshot>>
+    ): Boolean {
+        if (action.parentIndex != region.index || !EXTERNAL_AD_CTA.matches(action.effectiveText)) return false
+        val siblingNodes = children[region.index].orEmpty()
+        val prompt = siblingNodes.singleOrNull {
+            it.isVisibleToUser && region.bounds.contains(it.bounds) && it.bounds.bottom <= action.bounds.top &&
+                MOTION_AD_PROMPT.matches(it.effectiveText)
+        } ?: return false
+        return siblingNodes.any {
+            it.isVisibleToUser && it.className == "android.widget.ImageView" && region.bounds.contains(it.bounds) &&
+                it.bounds.bottom <= prompt.bounds.top
+        }
+    }
+
+    private fun adjacentCountdownClose(
+        label: NodeSnapshot,
+        scene: NodeSnapshot,
+        window: WindowSnapshot,
+        children: Map<Int, List<NodeSnapshot>>
+    ): NodeSnapshot? {
+        val pill = window.nodes.getOrNull(label.parentIndex) ?: return null
+        if (label.className != "android.widget.TextView" || pill.parentIndex != scene.index ||
+            !pill.isVisibleToUser || !pill.isEnabled || pill.isClickable || pill.bounds != label.bounds ||
+            !COUNTDOWN_CONTROL_ID.containsMatchIn(pill.shortId)) return null
+        val controls = children[pill.index].orEmpty()
+        if (controls.size != 2) return null
+        val close = controls.singleOrNull { it.index != label.index } ?: return null
+        if (!close.isVisibleToUser || !close.isEnabled || !close.isClickable ||
+            close.className !in setOf("android.widget.ImageView", "android.widget.ImageButton") ||
+            close.effectiveText.isNotEmpty() || !COUNTDOWN_CONTROL_ID.containsMatchIn(close.shortId) ||
+            !children[close.index].isNullOrEmpty() || !pill.bounds.contains(close.bounds) ||
+            !close.bounds.containsCenter(pill.bounds) ||
+            !isButtonSized(close.bounds, window.screenWidth, window.screenHeight) ||
+            isObstructed(close.bounds, window) || hasBlacklistedSemantics(close, window, children)) return null
+        val media = children[scene.index].orEmpty().filter {
+            it.isVisibleToUser && !it.isClickable && SPLASH_MEDIA_ID.containsMatchIn(it.shortId) &&
+                scene.bounds.contains(it.bounds) && it.bounds.width >= scene.bounds.width * .85f &&
+                it.bounds.height >= scene.bounds.height * .75f
+        }
+        if (media.isEmpty()) return null
+        // Only tolerate inaccessible children in the creative's video branch. The entire close
+        // pill and all peer branches must be enumerable before allowing its native action.
+        if (!window.complete && (window.behindTopWindow || window.unreadableChildParents.isEmpty() ||
+                window.unreadableChildParents.any { index ->
+                    val parent = window.nodes.getOrNull(index)
+                    parent == null || media.none { branch ->
+                        branch.className != "android.widget.ImageView" &&
+                            (parent.index == branch.index || isInside(parent, branch, window.nodes))
+                    }
+                })) return null
+        return close
+    }
 
     private fun isNativeAdClose(
         node: NodeSnapshot, window: WindowSnapshot, children: Map<Int, List<NodeSnapshot>>, surface: RectBounds

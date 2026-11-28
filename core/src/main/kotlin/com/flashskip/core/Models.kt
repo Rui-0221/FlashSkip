@@ -82,7 +82,9 @@ data class WindowSnapshot(
     val freeform: FreeformViewport? = null,
     /** Higher window bounds in physical screen coordinates. */
     val obstructions: List<RectBounds> = emptyList(),
-    val behindTopWindow: Boolean = false
+    val behindTopWindow: Boolean = false,
+    /** Parents with unreadable children, recorded only when traversal otherwise finished. */
+    val unreadableChildParents: Set<Int> = emptySet()
 )
 
 /**
@@ -120,7 +122,9 @@ data class MatchDecision(
     val canClickNode: Boolean = false,
     val nativeOnly: Boolean = false,
     val provenStartupAd: Boolean = false
-)
+) {
+    val hasSeparateNativeClose: Boolean get() = nativeOnly && targetNodeIndex != clickNodeIndex
+}
 
 /**
  * Command emitted by [SkipStateMachine] when a skip click should be performed.

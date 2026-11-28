@@ -37,6 +37,7 @@ class TargetEvidence(
     val returnTimeoutMs = if (freeform == null) RETURN_VERIFY_TIMEOUT_MS else 1800L
     val verifyTimeoutMs = if (freeform == null) 360L else 1500L
     private val target = snapshot.nodes[decision.targetNodeIndex]
+    private val separateClose = snapshot.nodes[decision.clickNodeIndex].takeIf { decision.hasSeparateNativeClose }
     private val matchedVia = decision.matchedVia
     private val requiresStartupProof = decision.provenStartupAd
     private val structuredStartupClose = decision.nativeOnly && requiresStartupProof
@@ -74,8 +75,10 @@ class TargetEvidence(
     fun allowsRetry(snapshot: WindowSnapshot, node: NodeSnapshot, decision: MatchDecision? = null): Boolean {
         if (!matchesWindow(snapshot.packageName, snapshot.windowId)) return false
         if (followsVisibleAd) {
-            if (!snapshot.complete || decision?.matchedVia != matchedVia ||
+            if (decision?.matchedVia != matchedVia || !snapshot.complete && !decision.hasSeparateNativeClose ||
                 requiresStartupProof && !decision.provenStartupAd) return false
+            if (separateClose != null && (!decision.hasSeparateNativeClose ||
+                    !matchesGestureTarget(snapshot.nodes[decision.clickNodeIndex], snapshot.freeform))) return false
             return matches(node, snapshot.freeform) && snapshot.nodes.count(::isIdentifiedTarget) == 1
         }
         if (!sameSurface(snapshot)) return false
@@ -95,6 +98,13 @@ class TargetEvidence(
             snapshot.nodes.count {
                 if (allowBoundedMovement) isIdentifiedTarget(it) else matches(it, snapshot.freeform)
             } == 1
+    }
+
+    fun matchesGestureTarget(node: NodeSnapshot, viewport: FreeformViewport?): Boolean {
+        val close = separateClose ?: return matches(node, viewport)
+        return node.isVisibleToUser && node.isEnabled && node.isClickable &&
+            node.sameControlIdentity(close) && node.bounds == close.bounds &&
+            if (freeform == null) viewport == null else freeform.sameTask(viewport)
     }
 
     /** A native parent may expand in place as its countdown becomes visible. */

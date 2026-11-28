@@ -83,7 +83,7 @@ object ActionExecutor {
     ): ExecutionResult = executeWithTap(tree, command, canDispatch) { bounds ->
         dispatchClampedTap(
             service, bounds, screenWidth, screenHeight, callbackHandler,
-            horizontalFraction = if (command.retryTarget?.followsVisibleAd != true) .5f
+            horizontalFraction = if (command.retryTarget?.followsVisibleAd != true || command.decision.hasSeparateNativeClose) .5f
                 else when (command.attemptNumber % 3) { 2 -> .62f; 0 -> .38f; else -> .5f },
             onCompleted = { onGestureOutcome(command.sessionId, command.attemptId, true) },
             onCancelled = { onGestureOutcome(command.sessionId, command.attemptId, false) }
@@ -174,7 +174,21 @@ object ActionExecutor {
             }
         }
 
-        val target = tree.nodeAt(decision.targetNodeIndex)
+        val retry = command.retryTarget
+        val viewport = tree.snapshot.freeform
+        val gestureIndex = if (decision.hasSeparateNativeClose) {
+            val label = tree.nodeAt(decision.targetNodeIndex)
+            if (retry == null || label == null || !runCatching { label.refresh() }.getOrDefault(false)) {
+                return ExecutionResult(false, ClickMethod.GESTURE, Rejection.TARGET_UNAVAILABLE)
+            }
+            val liveLabel = tree.currentTarget(decision.targetNodeIndex, label, Rect().also(label::getBoundsInScreen))
+            if (label.windowId != tree.windowId || label.packageName?.toString() != command.packageName ||
+                !retry.matches(liveLabel, viewport)) {
+                return ExecutionResult(false, ClickMethod.GESTURE, Rejection.RETRY_TARGET_CHANGED)
+            }
+            decision.clickNodeIndex
+        } else decision.targetNodeIndex
+        val target = tree.nodeAt(gestureIndex)
             ?: return ExecutionResult(false, ClickMethod.GESTURE, Rejection.TARGET_UNAVAILABLE)
         val refreshed = try {
             target.refresh()
@@ -185,9 +199,9 @@ object ActionExecutor {
             return ExecutionResult(false, ClickMethod.GESTURE, Rejection.TARGET_UNAVAILABLE)
         }
         val bounds = Rect().also(target::getBoundsInScreen)
-        val currentTarget = tree.currentTarget(decision.targetNodeIndex, target, bounds)
-        val originalTarget = tree.snapshot.nodes[decision.targetNodeIndex]
-        val retry = command.retryTarget
+        val currentTarget = tree.currentTarget(gestureIndex, target, bounds)
+        val originalTarget = tree.snapshot.nodes[gestureIndex]
+        val intended = if (decision.hasSeparateNativeClose) originalTarget.bounds else decision.targetBounds
         val rejection = when {
             target.windowId != tree.windowId || target.packageName?.toString() != command.packageName ->
                 Rejection.TARGET_WINDOW_CHANGED
@@ -196,9 +210,9 @@ object ActionExecutor {
             originalTarget.viewId.isBlank() && originalTarget.effectiveText.isBlank() &&
                 (!target.isClickable || currentTarget.bounds != originalTarget.bounds && retry?.followsVisibleAd != true) ->
                 Rejection.TARGET_IDENTITY_CHANGED
-            !currentTarget.bounds.containsCenter(decision.targetBounds) ->
+            !currentTarget.bounds.containsCenter(intended) ->
                 Rejection.TARGET_MOVED
-            retry != null && !retry.matches(currentTarget, tree.snapshot.freeform) -> Rejection.RETRY_TARGET_CHANGED
+            retry != null && !retry.matchesGestureTarget(currentTarget, viewport) -> Rejection.RETRY_TARGET_CHANGED
             else -> null
         }
         if (rejection != null) return ExecutionResult(false, ClickMethod.GESTURE, rejection)
@@ -206,8 +220,6 @@ object ActionExecutor {
         if (!canDispatch(null)) {
             return ExecutionResult(false, ClickMethod.GESTURE, Rejection.FOREGROUND_CHANGED)
         }
-        val viewport = tree.snapshot.freeform
-        val intended = decision.targetBounds
         val liveArea = currentTarget.bounds
         val bounded = RectBounds(maxOf(intended.left, liveArea.left), maxOf(intended.top, liveArea.top),
             minOf(intended.right, liveArea.right), minOf(intended.bottom, liveArea.bottom))

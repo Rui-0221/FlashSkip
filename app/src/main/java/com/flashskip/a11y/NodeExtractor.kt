@@ -29,6 +29,7 @@ class ExtractedTree(
             contentDescription = node.contentDescription?.toString().orEmpty(),
             bounds = snapshot.freeform?.local(bounds.bounds()) ?: bounds.bounds(),
             isVisibleToUser = node.isVisibleToUser,
+            isClickable = node.isClickable,
             isEnabled = node.isEnabled
         )
 
@@ -62,7 +63,8 @@ object NodeExtractor {
 
         val rect = Rect()
         var rootFullScreen = false
-        var complete = true
+        var truncated = false
+        val unreadableChildParents = mutableSetOf<Int>()
 
         try {
             val pkg = root.packageName?.toString().orEmpty()
@@ -79,7 +81,7 @@ object NodeExtractor {
                         !runCatching { node.refresh() }.getOrDefault(false))
                 ) {
                     recycleNode(node)
-                    complete = false
+                    truncated = true
                     break
                 }
                 val idx = snapshots.size
@@ -112,21 +114,22 @@ object NodeExtractor {
                 if (item.depth < MAX_DEPTH) {
                     for (i in 0 until count) {
                         if (snapshots.size + queue.size >= maxNodes) {
-                            complete = false
+                            truncated = true
                             break
                         }
                         val child = node.getChild(i)
                         if (child == null) {
-                            complete = false
+                            unreadableChildParents.add(idx)
                         } else {
                             queue.addLast(PendingNode(child, parentIndex = idx, depth = item.depth + 1))
                         }
                     }
                 } else if (count > 0) {
-                    complete = false
+                    truncated = true
                 }
             }
 
+            truncated = truncated || queue.isNotEmpty()
             val win = WindowSnapshot(
                 packageName = pkg,
                 activityName = activityName,
@@ -134,11 +137,12 @@ object NodeExtractor {
                 screenHeight = screenHeight,
                 isFullScreen = rootFullScreen,
                 nodes = snapshots,
-                complete = complete && queue.isEmpty(),
+                complete = !truncated && unreadableChildParents.isEmpty(),
                 windowId = root.windowId.takeIf { it >= 0 },
                 freeform = surface.freeform,
                 obstructions = surface.obstructions,
-                behindTopWindow = surface.behindTopWindow
+                behindTopWindow = surface.behindTopWindow,
+                unreadableChildParents = if (truncated) emptySet() else unreadableChildParents
             )
             return ExtractedTree(win, natives)
         } catch (e: Exception) {

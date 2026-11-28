@@ -1,0 +1,21 @@
+1200	2664	1	100	1	0
+0	-1	0	android.widget.FrameLayout				0,0,1200,2664	1	0	1
+1	0	1	android.widget.LinearLayout				0,0,1200,2664	1	0	1
+2	1	2	android.widget.FrameLayout	content			0,0,1200,2664	1	0	1
+3	2	3	android.widget.FrameLayout	view_3			0,0,1200,2664	1	0	1
+4	2	3	android.widget.LinearLayout				0,0,1200,2664	1	0	1
+5	3	4	android.view.View				0,0,1200,2664	1	0	1
+6	3	4	android.widget.FrameLayout	view_6			0,0,1200,2664	1	0	1
+7	4	4	android.widget.RelativeLayout				0,0,1200,2264	1	0	1
+8	4	4	android.widget.FrameLayout				0,2264,1200,2663	1	0	1
+9	6	5	android.widget.LinearLayout	view_9			0,0,1200,2664	1	0	1
+10	7	5	android.widget.ImageView	id_splash_image			0,0,1200,2264	1	0	1
+11	7	5	android.widget.FrameLayout	id_skip_layout			951,170,1148,249	1	0	1
+12	7	5	android.widget.LinearLayout	view_12			0,1526,1200,2264	1	0	1
+13	7	5	android.widget.ImageView	id_adn_logo			52,2160,173,2212	1	0	1
+14	8	5	android.widget.ImageView	view_14			393,2426,806,2501	1	0	1
+15	11	6	android.widget.TextView	id_skip_text	跳过5s		951,170,1148,249	1	0	1
+16	11	6	android.widget.ImageView	id_skip_button			1007,190,1092,229	1	1	1
+17	12	6	android.widget.ImageView	view_17			420,1526,780,1886	1	0	1
+18	12	6	android.widget.TextView	view_18	扭动手机 或 点击图标		352,1912,848,1982	1	0	1
+19	12	6	android.widget.TextView	view_19	跳转至第三方应用/详情页		377,1982,822,2035	1	0	1

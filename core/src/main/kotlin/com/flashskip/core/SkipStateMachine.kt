@@ -45,8 +45,14 @@ class SkipStateMachine(
     private var pendingRetryTarget: TargetEvidence? = null
     private data class RetryLayout(val target: RectBounds, val click: RectBounds, val seenAt: Long)
     private var retryLayout: RetryLayout? = null
-    private data class InitialLayout(val windowId: Int?, val target: NodeSnapshot, val viewport: FreeformViewport?,
-                                     val startedAt: Long, val sampledAt: Long)
+    private data class InitialLayout(
+        val windowId: Int?,
+        val target: NodeSnapshot,
+        val clickNode: NodeSnapshot,
+        val viewport: FreeformViewport?,
+        val startedAt: Long,
+        val sampledAt: Long
+    )
     private var initialLayout: InitialLayout? = null
     private var launchWindowId: Int? = null
     private var lateStartupEligible = false
@@ -299,13 +305,17 @@ class SkipStateMachine(
         val nestedCountdown = decision.forceGestureOnly && TargetEvidence.isSplashCountdown(target) &&
             parent?.shortId == "${target.shortId}_area" && TargetEvidence.isSplashControlArea(parent.shortId)
         if (attempts == 0 && (nativeCloseOnly || nestedCountdown || afterRegularWindow && floatingSdkClose)) {
+            val clickNode = snapshot.nodes[decision.clickNodeIndex]
             val previous = initialLayout?.takeIf {
-                it.windowId == snapshot.windowId && it.target.sameControlIdentity(target)
+                it.windowId == snapshot.windowId && it.target.sameControlIdentity(target) &&
+                    it.clickNode.sameControlIdentity(clickNode)
             }
             val startedAt = previous?.startedAt ?: nowMs
             if (nowMs - startedAt >= RELAYOUT_WAIT_MS) return EvaluationResult.NoOp
-            if (previous == null || previous.target.bounds != target.bounds || previous.viewport != snapshot.freeform) {
-                initialLayout = InitialLayout(snapshot.windowId, target, snapshot.freeform, startedAt, nowMs)
+            if (previous == null || previous.target.bounds != target.bounds ||
+                previous.clickNode.bounds != clickNode.bounds || previous.viewport != snapshot.freeform
+            ) {
+                initialLayout = InitialLayout(snapshot.windowId, target, clickNode, snapshot.freeform, startedAt, nowMs)
                 return EvaluationResult.AwaitStableLayout
             }
             if (nowMs - previous.sampledAt < RELAYOUT_STABILITY_MS) return EvaluationResult.AwaitStableLayout
@@ -313,6 +323,7 @@ class SkipStateMachine(
         initialLayout = null
 
         val preferredMethod = when {
+            decision.hasSeparateNativeClose && retryTarget?.followsVisibleAd == true -> ClickMethod.GESTURE
             nativeCloseOnly -> ClickMethod.NODE_ACTION
             retryTarget?.retriesNativeClick == true -> ClickMethod.NODE_ACTION
             retryTarget?.followsVisibleAd == true && attempts == 1 && decision.provenStartupAd &&
@@ -389,6 +400,7 @@ class SkipStateMachine(
             pendingAttempt = null
             pendingRetryTarget = refreshTargetBeforeInput?.takeIf {
                 actualMethod == pending.command.preferredMethod &&
+                    (!pending.command.decision.hasSeparateNativeClose || attempts == 1) &&
                     (actualMethod == ClickMethod.GESTURE || it.retriesNativeClick) &&
                     (it.followsVisibleAd || pending.command.attemptNumber == 1 && attempts < maxAttempts)
             }
@@ -406,6 +418,7 @@ class SkipStateMachine(
         if (outcome == VerifyOutcome.IGNORED_STALE) return outcome
         pendingAttempt = null
         pendingRetryTarget = retryTarget.takeIf {
+            (!pending.command.decision.hasSeparateNativeClose || attempts == 1) &&
             outcome == VerifyOutcome.STILL_PRESENT && (it?.followsVisibleAd == true || attempts < maxAttempts &&
                 pending.method == ClickMethod.NODE_ACTION && pending.command.allowImmediateGestureFallback)
         }

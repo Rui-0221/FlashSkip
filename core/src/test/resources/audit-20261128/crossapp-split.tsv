@@ -1,0 +1,39 @@
+1200	2664	1	100	1	0
+0	-1	0	android.widget.FrameLayout				0,0,1200,2664	1	0	1
+1	0	1	android.widget.LinearLayout				0,0,1200,2664	1	0	1
+2	1	2	android.widget.FrameLayout	content			0,0,1200,2664	1	0	1
+3	2	3	android.widget.LinearLayout				0,0,1200,2664	1	0	1
+4	3	4	android.widget.FrameLayout				0,0,1200,2264	1	0	1
+5	3	4	android.widget.FrameLayout				0,2264,1200,2663	1	0	1
+6	4	5	android.widget.ImageView				0,0,0,0	0	1	1
+7	4	5	android.widget.RelativeLayout				0,0,1200,2264	1	0	1
+8	5	5	android.widget.ImageView	view_8			393,2426,806,2501	1	0	1
+9	7	6	android.widget.ImageView	view_9			0,0,1200,2264	1	0	1
+10	7	6	android.widget.FrameLayout	id_splash_video			0,0,1200,2264	1	0	1
+11	7	6	android.widget.FrameLayout	view_11			52,141,912,273	1	0	1
+12	7	6	android.widget.FrameLayout	id_skip_layout			951,170,1148,249	1	0	1
+13	7	6	android.widget.FrameLayout	view_13			0,1871,1200,2133	1	0	1
+14	7	6	android.widget.ImageView	id_adn_logo			52,2160,173,2212	1	0	1
+15	10	7	android.widget.FrameLayout				0,0,1200,2264	1	0	1
+16	11	7	android.widget.LinearLayout				52,141,912,273	1	0	1
+17	12	7	android.widget.TextView	id_skip_text	跳过5s		951,170,1148,249	1	0	1
+18	12	7	android.widget.ImageView	id_skip_button			1007,190,1092,229	1	1	1
+19	13	7	android.view.View	view_19			137,1919,1062,2084	1	0	1
+20	13	7	android.widget.LinearLayout	view_20			138,1920,1062,2084	1	1	1
+21	13	7	android.view.View	view_21			600,2002,600,2002	0	0	1
+22	15	8	android.widget.FrameLayout				0,0,1200,2264	1	0	1
+23	16	8	android.widget.TextView	view_23	普通内容		52,141,912,229	1	0	1
+24	16	8	android.widget.LinearLayout				52,229,912,273	1	0	1
+25	20	8	android.widget.TextView		跳转详情或第三方应用		317,1967,837,2037	1	0	1
+26	20	8	android.widget.ImageView				837,1979,883,2025	1	0	1
+27	22	9	android.widget.ImageView				0,0,1200,2264	1	0	1
+28	22	9	android.widget.FrameLayout				0,0,1200,2264	1	0	1
+29	22	9	android.widget.FrameLayout				0,65,1200,2198	1	0	1
+30	24	9	android.widget.TextView	view_30	隐私协议		52,229,184,273	1	1	1
+31	24	9	android.widget.TextView	view_31	 | 		184,229,210,273	1	0	1
+32	24	9	android.widget.TextView	view_32	权限详情		210,229,342,273	1	1	1
+33	24	9	android.widget.TextView	view_33	 | 		342,229,368,273	1	0	1
+34	24	9	android.widget.TextView	view_34	功能描述		368,229,500,273	1	1	1
+35	28	10	android.widget.ImageView				0,65,1200,2198	1	0	1
+36	28	10	android.widget.ImageView				525,1057,675,1207	1	1	1
+37	29	10	android.view.TextureView				0,65,1200,2198	1	0	1
